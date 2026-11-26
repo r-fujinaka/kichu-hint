@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>気柱共鳴ヒントラボ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Zen+Maru+Gothic:wght@500;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<style>
+/* レイアウト：方眼ノートの上で、上に進行表示、中央に会話、下に入力欄が固定された1画面アプリ */
+:root {
+  --paper: #f7f8f6;
+  --grid: #e3e8e4;
+  --ink: #1d2a26;
+  --ink-soft: #55635e;
+  --line: #cfd8d3;
+  --surface: #ffffff;
+  --ai: #eef4f1;
+  --accent: #c2186f;        /* 解析アプリの打点の色 */
+  --accent-ink: #ffffff;
+  --accent-soft: #fbe3ef;
+  --board: #2f4a40;         /* 黒板の緑 */
+  --board-ink: #f0f5f2;
+  --danger: #b3261e;
+  --font-body: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-display: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "BIZ UDPGothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #141a18; --grid: #1e2623; --ink: #e4ebe7; --ink-soft: #9aa9a3; --line: #2f3a36;
+    --surface: #1b2320; --ai: #1f2b27; --accent: #f06aa8; --accent-ink: #1a0b12; --accent-soft: #3a1f2c;
+    --board: #24392f; --board-ink: #e4efe9; --danger: #ff8a80; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #141a18; --grid: #1e2623; --ink: #e4ebe7; --ink-soft: #9aa9a3; --line: #2f3a36;
+  --surface: #1b2320; --ai: #1f2b27; --accent: #f06aa8; --accent-ink: #1a0b12; --accent-soft: #3a1f2c;
+  --board: #24392f; --board-ink: #e4efe9; --danger: #ff8a80; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }  /* display を指定した要素でも hidden で必ず隠す */
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.75;
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.app {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+/* 上部：黒板色のヘッダーと進行表示 */
+header {
+  background: var(--board);
+  color: var(--board-ink);
+  padding-top: max(10px, env(safe-area-inset-top, 0px));
+  padding-bottom: 12px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid;
+  gap: 10px;
+}
+.head-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.head-row h1 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.25rem;
+  margin: 0;
+  letter-spacing: 0.04em;
+}
+.head-row .sub { font-size: 0.8rem; opacity: 0.8; }
+.head-actions { margin-left: auto; display: flex; gap: 8px; }
+.ghost {
+  font: inherit; font-size: 0.8rem;
+  color: var(--board-ink);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--board-ink) 40%, transparent);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.ghost:hover { background: color-mix(in srgb, var(--board-ink) 12%, transparent); }
+.ghost.warn { border-color: var(--accent); color: var(--board-ink); background: color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* 6つの問題ボタン。押すとその問題の相談を始める。取り組み中＝ピンク、自力で到達＝✓ */
+.qs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.qs button {
+  width: 100%; min-height: 44px; font: inherit; font-size: 0.74rem; line-height: 1.25;
+  color: var(--board-ink); background: color-mix(in srgb, var(--board-ink) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--board-ink) 35%, transparent); border-radius: 8px;
+  padding: 4px; cursor: pointer; position: relative;
+}
+.qs button b { display: block; font-family: var(--font-display); font-size: 0.8rem; }
+.qs button:hover:not(:disabled) { background: color-mix(in srgb, var(--board-ink) 18%, transparent); }
+.qs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.qs button:disabled { cursor: default; opacity: 0.6; }
+.qs button.now { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.qs button.ok::after {
+  content: "✓"; position: absolute; top: -7px; right: -5px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--board-ink); color: var(--board); font-size: 0.7rem; line-height: 18px; font-weight: 700;
+}
+@media (max-width: 600px) { .qs { grid-template-columns: repeat(3, 1fr); } }
+
+/* 中央：会話 */
+main {
+  overflow-y: auto;
+  padding-block: 20px 12px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.msg { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.msg.user { flex-direction: row-reverse; }
+.avatar {
+  flex: none;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--board);
+  color: var(--board-ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+.bubble {
+  min-width: 0;
+  max-width: min(640px, 100%);
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--ai);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.msg.ai .bubble { border-top-left-radius: 4px; }
+.msg.user .bubble {
+  background: var(--surface);
+  border-color: var(--accent);
+  border-top-right-radius: 4px;
+}
+.name { font-family: var(--font-display); font-weight: 700; font-size: 0.78rem; color: var(--ink-soft); margin-bottom: 2px; }
+.bubble p { margin: 0 0 0.6em; }
+.bubble p:last-child { margin-bottom: 0; }
+.bubble ul, .bubble ol { margin: 0.3em 0 0.6em; padding-left: 1.4em; }
+.bubble strong { color: var(--accent); }
+.bubble code { font-family: var(--font-mono); font-size: 0.9em; }
+.bubble img { display: block; max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 6px; }
+.table-wrap { overflow-x: auto; margin: 0.4em 0 0.8em; }
+.bubble table { border-collapse: collapse; font-size: 0.9rem; min-width: 100%; }
+.bubble th, .bubble td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.bubble th { background: var(--board); color: var(--board-ink); font-weight: 700; white-space: nowrap; }
+.bubble td { background: var(--surface); font-variant-numeric: tabular-nums; }
+.bubble.error { background: var(--surface); border-color: var(--danger); color: var(--danger); }
+.typing span {
+  display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%;
+  background: var(--ink-soft); animation: blink 1.2s infinite both;
+}
+.typing span:nth-child(2) { animation-delay: 0.2s; }
+.typing span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .typing span { animation: none; opacity: 0.6; } }
+
+/* 下部：入力欄 */
+footer {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid;
+  gap: 8px;
+}
+.attach-preview { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--ink-soft); }
+.attach-preview img { height: 56px; border-radius: 6px; border: 1px solid var(--line); }
+.attach-preview button { font: inherit; font-size: 0.8rem; background: none; border: none; color: var(--danger); cursor: pointer; text-decoration: underline; }
+.composer { display: flex; gap: 8px; align-items: flex-end; }
+.composer textarea {
+  flex: 1; min-width: 0;
+  font: inherit; line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  resize: none;
+  max-height: 180px;
+}
+.composer textarea:focus-visible, button:focus-visible, .icon-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon-btn {
+  flex: none;
+  display: grid; place-items: center;
+  width: 46px; height: 46px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 0.7rem;
+  line-height: 1.1;
+  text-align: center;
+}
+.icon-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.send {
+  flex: none;
+  font: inherit; font-weight: 700;
+  height: 46px; padding: 0 18px;
+  border: none; border-radius: 10px;
+  background: var(--accent); color: var(--accent-ink);
+  cursor: pointer;
+}
+.send:disabled { opacity: 0.45; cursor: default; }
+.hint { font-size: 0.75rem; color: var(--ink-soft); margin: 0; }
+/* 最初の名前入力 */
+.modal-bg {
+  position: fixed; inset: 0; z-index: 10;
+  background: color-mix(in srgb, var(--board) 55%, transparent);
+  display: grid; place-items: center;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.modal {
+  width: min(440px, 100%);
+  background: var(--surface); color: var(--ink);
+  border-radius: 16px; border: 1px solid var(--line);
+  padding: 22px 22px 18px;
+  display: grid; gap: 14px;
+}
+.modal h2 { margin: 0; font-family: var(--font-display); font-size: 1.15rem; }
+.modal p { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
+.modal .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.modal label { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 700; }
+.modal input {
+  font: inherit; font-weight: 400; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; width: 100%;
+}
+.modal .err { color: var(--danger); font-size: 0.85rem; margin: 0; }
+.modal .send { width: 100%; }
+.who { font-size: 0.8rem; opacity: 0.9; }
+
+/* 最初のデータ入力 */
+.data-card { display: grid; gap: 10px; }
+.modal.data-modal { width: min(560px, 100%); max-height: calc(100% - 32px); overflow-y: auto; }
+.data-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.data-actions .send { width: auto; }
+.link-btn { font: inherit; font-size: 0.85rem; background: none; border: none; padding: 4px 0; color: var(--ink-soft); text-decoration: underline; cursor: pointer; }
+.code-gate { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.9rem; }
+.code-gate input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); width: 10em; }
+.code-gate button { font: inherit; padding: 6px 14px; border-radius: 8px; border: none; background: var(--board); color: var(--board-ink); cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="head-row">
+      <h1>気柱共鳴ヒントラボ</h1>
+      <span class="sub">2年 気柱共鳴 ・ プリントの問題をAIくんと考える</span>
+      <div class="head-actions">
+        <button class="ghost" id="data-btn" type="button" hidden>表1のデータを入力</button>
+        <button class="ghost who" id="who" type="button" title="名前を直す"></button>
+        <button class="ghost" id="save-log" type="button">会話を保存</button>
+        <button class="ghost" id="reset" type="button">最初からやり直す</button>
+      </div>
+    </div>
+    <ul class="qs" id="qs" aria-label="困っている問題を選ぶ">
+      <li><button type="button" data-q="1"><b>データ処理①</b>波長 λ</button></li>
+      <li><button type="button" data-q="2"><b>データ処理②</b>音速 V</button></li>
+      <li><button type="button" data-q="3"><b>データ処理③</b>振動数 f</button></li>
+      <li><button type="button" data-q="4"><b>考察①</b>腹の位置</button></li>
+      <li><button type="button" data-q="5"><b>考察②</b>気温が上がると</button></li>
+      <li><button type="button" data-q="6"><b>考察③</b>管を握ると</button></li>
+    </ul>
+  </header>
+
+  <main id="log" aria-live="polite"></main>
+
+  <footer>
+    <form class="code-gate" id="code-gate" hidden>
+      <label for="class-code">クラスコード</label>
+      <input id="class-code" autocomplete="off" inputmode="latin">
+      <button type="submit">設定</button>
+    </form>
+    <div class="attach-preview" id="attach-preview" hidden>
+      <img id="attach-img" alt="添付する画像">
+      <span>この画像を送ります</span>
+      <button type="button" id="attach-clear">取り消す</button>
+    </div>
+    <form class="composer" id="composer">
+      <label class="icon-btn" title="画像を添付">
+        <input type="file" id="file" accept="image/*">
+        <span>画像<br>添付</span>
+      </label>
+      <textarea id="input" rows="1" placeholder="AIくんに返事を書く"></textarea>
+      <button class="send" id="send" type="submit">送信</button>
+    </form>
+    <p class="hint">AIくんは答えを全部は教えません。考えたことをそのまま書いてみよう。会話はこの端末に保存されます。</p>
+  </footer>
+</div>
+
+<div class="modal-bg" id="profile-modal" hidden>
+  <form class="modal" id="profile-form" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+    <h2 id="profile-title">はじめに、きみのことを教えてね</h2>
+    <div class="row">
+      <label for="p-cluster">組（アルファベット）
+        <input id="p-cluster" maxlength="2" autocomplete="off" autocapitalize="characters" placeholder="例 B" required>
+      </label>
+      <label for="p-number">番号
+        <input id="p-number" type="number" inputmode="numeric" min="1" max="99" placeholder="例 12" required>
+      </label>
+    </div>
+    <label for="p-name">名前
+      <input id="p-name" maxlength="30" autocomplete="name" placeholder="例 物理 太郎" required>
+    </label>
+    <label for="p-code">クラスコード（先生から聞いたもの）
+      <input id="p-code" autocomplete="off" autocapitalize="off">
+    </label>
+    <p>入力した名前とAIくんとのやりとりは、先生が学習の様子を確かめるために読みます。レポートにも名前が入ります。</p>
+    <p class="err" id="p-err" hidden></p>
+    <button class="send" type="submit">はじめる</button>
+  </form>
+</div>
+
+<div class="modal-bg" id="data-modal" hidden>
+  <div class="modal data-modal" role="dialog" aria-modal="true" aria-labelledby="data-title">
+    <h2 id="data-title">表1のデータを入れておこう</h2>
+    <p>入れておくと、きみのデータに合わせてヒントを出せるよ。単位はプリントと同じ m。入れずに始めてもいいよ。</p>
+    <div id="data-slot"></div>
+  </div>
+</div>
+
+<script>
+// ===== 設定 =====
+// デプロイした Cloudflare Worker の URL に書き換える
+const WORKER_URL = "https://kichu-hint.fujinaka-phys.workers.dev/chat";
+const STORAGE_KEY = "kichu-hint-v1";
+const QUESTIONS = {
+  1: "データ処理①（l2 − l1 の平均値と波長 λ）",
+  2: "データ処理②（気温 t と音速 V）",
+  3: "データ処理③（振動数 f）",
+  4: "考察①（腹が管口より何 m 外側にあったか）",
+  5: "考察②（気温が上がると l1, l2 はどう変わるか）",
+  6: "考察③（ガラス管を手で握るとどうなるか）",
+};
+const MAX_IMAGE_SIDE = 1568;
+
+const GREETING =
+  "こんにちは、AIくんだよ。実験おつかれさま！\n\n" +
+  "プリントの問題で困っているところを、一緒に考えよう。ぼくは**答えは言わない**けど、きみが自分で解けるようにヒントを出すよ。\n\n" +
+  "上のボタンから、困っている問題を選んでね。表1のデータを入れておくと、きみのデータに合わせたヒントにできるよ（右上の「表1のデータを入力」）。";
+
+// ===== 状態 =====
+// apiMessages: Claude API に送る会話そのもの（AIくんの返信は thinking ブロックも含めて丸ごと保存し、そのまま送り返す）
+// view: 画面に表示する会話
+let state = { apiMessages: [], view: [], current: 0, reached: [], dataSent: false, classCode: "", student: null, sessionId: "" };
+let pendingImage = null; // { dataUrl, mediaType, base64 }
+let busy = false;
+
+const $ = (id) => document.getElementById(id);
+const logEl = $("log");
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) state = { ...state, ...JSON.parse(raw) };
+  } catch {}
+}
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // 容量不足など。画像を外して保存を試みる
+    try {
+      const slim = { ...state, view: state.view.map((v) => ({ ...v, image: null })) };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+    } catch {}
+  }
+}
+
+// ===== 表示 =====
+// AIくんの返信の最後にある [[Q:n]]（いま扱っている問題）と [[OK:n]]（自力で到達）。画面には出さない
+const TAG_RE = /\[\[(?:Q|OK):\d\]\]/g;
+function stripControl(text) {
+  return text.replace(TAG_RE, "").replace(/\[\[[^\]]*$/, "").trimEnd();
+}
+function readTags(text) {
+  const qs = [...text.matchAll(/\[\[Q:(\d)\]\]/g)];
+  if (qs.length) state.current = Number(qs[qs.length - 1][1]);
+  for (const m of text.matchAll(/\[\[OK:([1-6])\]\]/g)) {
+    const n = Number(m[1]);
+    if (!state.reached.includes(n)) state.reached.push(n);
+  }
+}
+function renderMarkdown(text) {
+  const html = DOMPurify.sanitize(marked.parse(text, { breaks: true }));
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html;
+  tmp.querySelectorAll("table").forEach((t) => {
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    t.replaceWith(wrap);
+    wrap.appendChild(t);
+  });
+  return tmp.innerHTML;
+}
+function bubble(role, { text = "", image = null, error = false } = {}) {
+  const row = document.createElement("div");
+  row.className = "msg " + (role === "ai" ? "ai" : "user");
+  if (role === "ai") {
+    const av = document.createElement("div");
+    av.className = "avatar";
+    av.textContent = "AI";
+    av.setAttribute("aria-hidden", "true");
+    row.appendChild(av);
+  }
+  const b = document.createElement("div");
+  b.className = "bubble" + (error ? " error" : "");
+  if (role === "ai" && !error) {
+    const n = document.createElement("div");
+    n.className = "name";
+    n.textContent = "AIくん";
+    b.appendChild(n);
+  }
+  if (image) {
+    const img = document.createElement("img");
+    img.src = image;
+    img.alt = "送った画像";
+    b.appendChild(img);
+  }
+  const body = document.createElement("div");
+  body.className = "body";
+  if (role === "ai" && !error) setAiBody(body, text);
+  else if (role === "user" && text.startsWith("【表1")) body.innerHTML = renderMarkdown(text); // 入力フォームから送ったデータは表で見せる
+  else body.textContent = text;
+  b.appendChild(body);
+  row.appendChild(b);
+  logEl.appendChild(row);
+  return body;
+}
+function setAiBody(el, raw) {
+  el.innerHTML = renderMarkdown(stripControl(raw));
+}
+
+function scrollDown() {
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function renderSteps() {
+  for (const b of $("qs").querySelectorAll("button")) {
+    const n = Number(b.dataset.q);
+    const ok = (state.reached || []).includes(n);
+    b.classList.toggle("now", n === state.current);
+    b.classList.toggle("ok", ok);
+    b.disabled = busy;
+    b.title = ok ? "自分で答えにたどり着いた問題" : "この問題のヒントをもらう";
+  }
+}
+function renderAll() {
+  logEl.innerHTML = "";
+  bubble("ai", { text: GREETING });
+  $("data-btn").hidden = Boolean(state.dataSent);
+  for (const v of state.view) bubble(v.role, v);
+  renderSteps();
+  scrollDown();
+}
+
+// ===== 最初のデータ入力（表1と気温） =====
+const TRIALS = 5;
+let draft = { l1: Array(TRIALS).fill(""), l2: Array(TRIALS).fill(""), t: "", d: "" };
+function toHalf(v) {
+  // 全角数字や読点で入力されても読めるようにする
+  return String(v).trim()
+    .replace(/[０-９．－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[，、]/g, ".").replace(/ー/g, "-");
+}
+function numOk(v) { return /^-?\d+(\.\d+)?$/.test(toHalf(v)); }
+function dataForm() {
+  const form = document.createElement("form");
+  form.className = "data-card";
+  form.noValidate = true;
+  const field = (key, i, label) => {
+    const inp = document.createElement("input");
+    inp.inputMode = "decimal";
+    inp.autocomplete = "off";
+    inp.setAttribute("aria-label", label);
+    inp.value = i == null ? draft[key] : draft[key][i];
+    inp.addEventListener("input", () => { if (i == null) draft[key] = inp.value; else draft[key][i] = inp.value; });
+    return inp;
+  };
+  const table = document.createElement("table");
+  table.innerHTML = '<thead><tr><th>試行</th><th>1回目の共鳴点<br>l<sub>1</sub> [m]</th><th>2回目の共鳴点<br>l<sub>2</sub> [m]</th></tr></thead>';
+  const tb = document.createElement("tbody");
+  for (let i = 0; i < TRIALS; i++) {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th");
+    th.textContent = `${i + 1}回目`;
+    const c1 = document.createElement("td");
+    c1.appendChild(field("l1", i, `${i + 1}回目の l1（m）`));
+    const c2 = document.createElement("td");
+    c2.appendChild(field("l2", i, `${i + 1}回目の l2（m）`));
+    tr.append(th, c1, c2);
+    tb.appendChild(tr);
+  }
+  table.appendChild(tb);
+  const wrap = document.createElement("div");
+  wrap.className = "table-wrap";
+  wrap.appendChild(table);
+
+  const extra = document.createElement("div");
+  extra.className = "data-extra";
+  const lab = (text, inp, unit) => {
+    const l = document.createElement("label");
+    l.append(text, inp, unit);
+    return l;
+  };
+  extra.append(
+    lab("気温 t ", field("t", null, "気温（℃）"), " ℃"),
+    lab("管の内径（測った人だけ） ", field("d", null, "管の内径（cm）"), " cm"),
+  );
+  const err = document.createElement("p");
+  err.className = "data-err";
+  err.hidden = true;
+  const btn = document.createElement("button");
+  btn.type = "submit";
+  btn.className = "send";
+  btn.textContent = "このデータを送る";
+  const note = document.createElement("p");
+  note.className = "data-note";
+  note.textContent = "プリントの表の写真を「画像添付」で送ってもいいよ。";
+  const later = document.createElement("button");
+  later.type = "button";
+  later.className = "link-btn";
+  later.textContent = "あとで入力する";
+  later.addEventListener("click", closeData);
+  const actions = document.createElement("div");
+  actions.className = "data-actions";
+  actions.append(btn, later);
+  form.append(wrap, extra, err, actions, note);
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const rows = [];
+    let problem = "";
+    for (let i = 0; i < TRIALS; i++) {
+      const a = draft.l1[i].trim(), b = draft.l2[i].trim();
+      if (!a && !b) continue;
+      if (!a || !b) { problem = `${i + 1}回目は l1 と l2 の両方を入れてね。`; break; }
+      if (!numOk(a) || !numOk(b)) { problem = `${i + 1}回目に数字でない値があるよ。`; break; }
+      rows.push([i + 1, toHalf(a), toHalf(b)]);
+    }
+    if (!problem && rows.length < 3) problem = "少なくとも3回分のデータを入れてね。";
+    if (!problem && !numOk(draft.t)) problem = "気温を数字で入れてね。";
+    if (!problem && draft.d.trim() && !numOk(draft.d)) problem = "管の内径は数字で入れてね（測っていなければ空のままでOK）。";
+    if (problem) { err.textContent = problem; err.hidden = false; return; }
+    err.hidden = true;
+    const lines = ["【表1 測定結果】", "| 試行 | l1 [m] | l2 [m] |", "|---|---|---|"];
+    for (const [n, a, b] of rows) lines.push(`| ${n}回目 | ${a} | ${b} |`);
+    lines.push("", `気温 t = ${toHalf(draft.t)} ℃`);
+    if (draft.d.trim()) lines.push(`管の内径 = ${toHalf(draft.d)} cm`);
+    closeData();
+    send(lines.join("\n"), { data: true });
+  });
+  return form;
+}
+function openData() {
+  if (state.dataSent) return;
+  $("data-slot").replaceChildren(dataForm());
+  $("data-modal").hidden = false;
+  setTimeout(() => $("data-slot").querySelector("input")?.focus(), 50);
+}
+function closeData() {
+  $("data-modal").hidden = true;
+}
+
+// ===== 画像 =====
+async function prepareImage(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
+    });
+    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    pendingImage = { dataUrl, mediaType: "image/jpeg", base64: dataUrl.split(",")[1] };
+    $("attach-img").src = dataUrl;
+    $("attach-preview").hidden = false;
+    updateSend();
+  } catch {
+    showError("画像を読み込めませんでした。別の画像で試してください。");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+function clearImage() {
+  pendingImage = null;
+  $("attach-preview").hidden = true;
+  $("file").value = "";
+  updateSend();
+}
+
+// ===== 送信 =====
+function updateSend() {
+  $("send").disabled = busy || (!$("input").value.trim() && !pendingImage);
+  renderSteps();
+}
+function showError(message) {
+  bubble("ai", { text: message, error: true });
+  scrollDown();
+}
+
+async function send(preset, opts = {}) {
+  const fromForm = typeof preset === "string";
+  const text = fromForm ? preset : $("input").value.trim();
+  if (busy || (!text && !pendingImage)) return;
+  if (!state.student) { openProfile(); return; }
+
+  const content = [];
+  if (pendingImage) {
+    content.push({ type: "image", source: { type: "base64", media_type: pendingImage.mediaType, data: pendingImage.base64 } });
+  }
+  content.push({ type: "text", text: text || "（画像を送ります）" });
+
+  const userView = { role: "user", text: text || "（画像を送りました）", image: pendingImage?.dataUrl || null };
+  const restore = { text, image: pendingImage };
+  state.apiMessages.push({ role: "user", content });
+  logEl.querySelector(".data-card")?.remove();
+  bubble("user", userView);
+  if (!fromForm) $("input").value = "";
+  autoGrow();
+  clearImage();
+
+  busy = true;
+  updateSend();
+  const aiBody = bubble("ai");
+  aiBody.innerHTML = '<span class="typing" aria-label="AIくんが考え中"><span></span><span></span><span></span></span>';
+  scrollDown();
+
+  let streamed = "";
+  try {
+    const res = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ classCode: state.classCode, sessionId: state.sessionId, student: state.student, messages: state.apiMessages }),
+    });
+    if (!res.ok) {
+      let msg = "AIくんに接続できませんでした。";
+      try { msg = (await res.json()).error || msg; } catch {}
+      if (res.status === 401) $("code-gate").hidden = false;
+      throw new Error(msg);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let final = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const ev = /^event: (.+)$/m.exec(chunk)?.[1];
+        const dataLine = /^data: (.*)$/m.exec(chunk)?.[1];
+        if (!ev || dataLine == null) continue;
+        const data = JSON.parse(dataLine);
+        if (ev === "delta") {
+          streamed += data.text;
+          setAiBody(aiBody, streamed);
+          scrollDown();
+        } else if (ev === "done") {
+          final = data;
+        } else if (ev === "error") {
+          throw new Error(data.message);
+        }
+      }
+    }
+    if (!final) throw new Error("返信が途中で切れました。もう一度送ってください。");
+
+    const fullText = final.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+    readTags(fullText);
+    const kept = stripControl(fullText);
+    setAiBody(aiBody, kept);
+    if (opts.data) { state.dataSent = true; $("data-btn").hidden = true; }
+    state.apiMessages.push({ role: "assistant", content: final.content });
+    state.view.push(userView, { role: "ai", text: kept });
+    renderSteps();
+    save();
+  } catch (err) {
+    // 失敗した送信は会話から取り除き、入力欄に戻す
+    state.apiMessages.pop();
+    aiBody.closest(".msg").remove();
+    logEl.lastElementChild?.remove();
+    if (opts.data) {
+      // データの送信に失敗したら、入力画面を出し直す
+      setTimeout(openData, 0);
+    }
+    showError(err.message || "エラーが起きました。");
+    if (!fromForm) $("input").value = restore.text;
+    autoGrow();
+    if (restore.image) {
+      pendingImage = restore.image;
+      $("attach-img").src = restore.image.dataUrl;
+      $("attach-preview").hidden = false;
+    }
+  } finally {
+    busy = false;
+    updateSend();
+    scrollDown();
+  }
+}
+
+// ===== 会話ログの保存（レポートの下書き用） =====
+function saveLog() {
+  const who = state.student ? `2年 ${state.student.cluster}組 ${state.student.number}番 ${state.student.name}` : "";
+  const lines = ["# 気柱共鳴ヒントラボ 会話ログ", "", who, `保存日時: ${new Date().toLocaleString("ja-JP")}`, ""];
+  lines.push("**AIくん:** " + GREETING, "");
+  for (const v of state.view) {
+    lines.push(`**${v.role === "ai" ? "AIくん" : "わたし"}:** ${v.image ? "［画像］ " : ""}${v.text}`, "");
+  }
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `気柱共鳴ヒントログ_${new Date().toISOString().slice(0, 10)}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ===== イベント =====
+function autoGrow() {
+  const t = $("input");
+  t.style.height = "auto";
+  t.style.height = Math.min(t.scrollHeight, 180) + "px";
+}
+$("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
+$("input").addEventListener("input", () => { autoGrow(); updateSend(); });
+$("input").addEventListener("keydown", (e) => {
+  // PCでは Ctrl/⌘+Enter で送信。日本語変換中の Enter は無視
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); send(); }
+});
+$("input").addEventListener("paste", (e) => {
+  const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+  if (file) { e.preventDefault(); prepareImage(file); }
+});
+$("file").addEventListener("change", (e) => prepareImage(e.target.files[0]));
+$("attach-clear").addEventListener("click", clearImage);
+$("save-log").addEventListener("click", saveLog);
+
+let resetArmed = null;
+$("reset").addEventListener("click", () => {
+  const btn = $("reset");
+  if (!resetArmed) {
+    btn.textContent = "本当に消す？もう一度押す";
+    btn.classList.add("warn");
+    resetArmed = setTimeout(() => { btn.textContent = "最初からやり直す"; btn.classList.remove("warn"); resetArmed = null; }, 4000);
+    return;
+  }
+  clearTimeout(resetArmed);
+  resetArmed = null;
+  btn.textContent = "最初からやり直す";
+  btn.classList.remove("warn");
+  state = { apiMessages: [], view: [], current: 0, reached: [], dataSent: false, classCode: state.classCode, student: state.student, sessionId: newId() };
+  draft = { l1: Array(TRIALS).fill(""), l2: Array(TRIALS).fill(""), t: "", d: "" };
+  save();
+  renderAll();
+  openData();
+});
+$("code-gate").addEventListener("submit", (e) => {
+  e.preventDefault();
+  state.classCode = $("class-code").value.trim();
+  save();
+  $("code-gate").hidden = true;
+});
+
+// ===== 名前の入力 =====
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map((n) => n.toString(16).padStart(2, "0")).join("");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+function renderWho() {
+  const st = state.student;
+  $("who").textContent = st ? `${st.cluster}組${st.number}番 ${st.name}` : "名前を入力";
+}
+function openProfile() {
+  const st = state.student || {};
+  $("p-cluster").value = st.cluster || "";
+  $("p-number").value = st.number || "";
+  $("p-name").value = st.name || "";
+  $("p-code").value = state.classCode || "";
+  $("p-err").hidden = true;
+  $("profile-modal").hidden = false;
+  setTimeout(() => $(st.cluster ? "p-name" : "p-cluster").focus(), 50);
+}
+$("profile-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const cluster = $("p-cluster").value.trim().replace(/[Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/組$/, "").toUpperCase();
+  const number = Number($("p-number").value);
+  const name = $("p-name").value.trim().replace(/\s+/g, " ");
+  let err = "";
+  if (!/^[A-Z]{1,2}$/.test(cluster)) err = "組はアルファベットで入力してください（例 B）。";
+  else if (!Number.isInteger(number) || number < 1 || number > 99) err = "番号は1〜99の数字で入力してください。";
+  else if (!name) err = "名前を入力してください。";
+  if (err) {
+    $("p-err").textContent = err;
+    $("p-err").hidden = false;
+    return;
+  }
+  state.student = { cluster, number, name };
+  const code = $("p-code").value.trim();
+  if (code) {
+    state.classCode = code;
+    $("class-code").value = code;
+  }
+  if (!state.sessionId) state.sessionId = newId();
+  save();
+  renderWho();
+  $("profile-modal").hidden = true;
+  // 名前のあとに、実験データの入力画面を出す
+  if (state.view.length === 0) openData();
+  else $("input").focus();
+});
+$("who").addEventListener("click", openProfile);
+
+load();
+if (!state.sessionId) state.sessionId = newId();
+$("class-code").value = state.classCode || "";
+renderWho();
+renderAll();
+updateSend();
+$("data-btn").addEventListener("click", () => (state.student ? openData() : openProfile()));
+// 問題ボタン：その問題の相談を始める
+$("qs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-q]");
+  if (!b || busy) return;
+  send(`${QUESTIONS[Number(b.dataset.q)]}で困っています。`);
+});
+if (!state.student) openProfile();
+else if (state.view.length === 0) openData();
+</script>
+</body>
+</html>
